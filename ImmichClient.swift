@@ -1,0 +1,91 @@
+import Foundation
+
+struct ImmichAsset: Codable, Identifiable, Hashable {
+    let id: String
+    let type: String
+    let originalFileName: String?
+    let originalPath: String?
+    let duration: String?
+    let exifInfo: ExifInfo?
+    let thumbhash: String?
+
+    struct ExifInfo: Codable, Hashable {
+        let dateTimeOriginal: String?
+        let city: String?
+        let country: String?
+        let make: String?
+        let model: String?
+    }
+
+    var isVideo: Bool { type.uppercased() == "VIDEO" }
+    var date: Date? {
+        guard let value = exifInfo?.dateTimeOriginal else { return nil }
+        return ISO8601DateFormatter().date(from: value)
+            ?? DateFormatter.immichDate.date(from: value)
+    }
+}
+
+private struct AssetPage: Codable { let assets: [ImmichAsset] }
+private struct LoginRequest: Codable { let email: String; let password: String }
+private struct LoginResponse: Codable { let accessToken: String }
+
+@MainActor
+final class ImmichClient: ObservableObject {
+    @Published var serverURL = UserDefaults.standard.string(forKey: "serverURL") ?? "http://192.168.11.233:2283"
+    @Published private(set) var accessToken = UserDefaults.standard.string(forKey: "accessToken")
+    @Published var apiKey = UserDefaults.standard.string(forKey: "apiKey") ?? ""
+
+    func login(email: String, password: String) async throws {
+        let response: LoginResponse = try await request("/api/auth/login", method: "POST", body: LoginRequest(email: email, password: password), authenticated: false)
+        accessToken = response.accessToken
+        UserDefaults.standard.set(response.accessToken, forKey: "accessToken")
+    }
+
+    func assets(page: Int = 1, size: Int = 200) async throws -> [ImmichAsset] {
+        let body = ["page": page, "size": size, "withExif": true, "withPeople": false, "withStacked": true] as [String : Any]
+        let data = try JSONSerialization.data(withJSONObject: body)
+        let page: AssetPage = try await requestData("/api/search/metadata", method: "POST", bodyData: data)
+        return page.assets
+    }
+
+    func mediaURL(for asset: ImmichAsset, video: Bool = false) -> URL? {
+        let suffix = video ? "/api/assets/\(asset.id)/video/playback" : "/api/assets/\(asset.id)/thumbnail?size=preview&format=WEBP"
+        return URL(string: serverURL.trimmingCharacters(in: .init(charactersIn: "/")) + suffix)
+    }
+
+    func originalURL(for asset: ImmichAsset) -> URL? {
+        URL(string: serverURL.trimmingCharacters(in: .init(charactersIn: "/")) + "/api/assets/\(asset.id)/original")
+    }
+
+    func headers() -> [String: String] {
+        if !apiKey.isEmpty { return ["x-api-key": apiKey] }
+        if let accessToken { return ["Authorization": "Bearer \(accessToken)"] }
+        return [:]
+    }
+
+    private func request<T: Decodable, B: Encodable>(_ path: String, method: String, body: B, authenticated: Bool = true) async throws -> T {
+        let data = try JSONEncoder().encode(body)
+        return try await requestData(path, method: method, bodyData: data, authenticated: authenticated)
+    }
+
+    private func requestData<T: Decodable>(_ path: String, method: String, bodyData: Data? = nil, authenticated: Bool = true) async throws -> T {
+        guard let url = URL(string: serverURL.trimmingCharacters(in: .init(charactersIn: "/")) + path) else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.httpBody = bodyData
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if authenticated { headers().forEach { request.setValue($1, forHTTPHeaderField: $0) } }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, 200..<300 ~= http.statusCode else { throw ImmichError.http((response as? HTTPURLResponse)?.statusCode ?? 0, String(data: data, encoding: .utf8) ?? "") }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+}
+
+enum ImmichError: LocalizedError {
+    case http(Int, String)
+    var errorDescription: String? { if case let .http(code, message) = self { return "Immich returned HTTP \(code): \(message)" }; return nil }
+}
+
+extension DateFormatter {
+    static let immichDate: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm:ss"; return f }()
+}
