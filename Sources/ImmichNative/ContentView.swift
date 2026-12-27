@@ -1,64 +1,159 @@
 import SwiftUI
 import AVKit
 
+private extension Color {
+    static let immichBackground = Color(red: 0.035, green: 0.035, blue: 0.045)
+    static let immichSurface = Color(red: 0.075, green: 0.075, blue: 0.09)
+    static let immichSurfaceRaised = Color(red: 0.11, green: 0.11, blue: 0.13)
+    static let immichBlue = Color(red: 0.31, green: 0.55, blue: 0.98)
+}
+
 struct ContentView: View {
     @EnvironmentObject private var model: LibraryViewModel
     @State private var viewMode = 0
 
+    private var pageTitle: String { viewMode == 1 ? "Videos" : viewMode == 2 ? "Albums" : "Photos" }
+
     var body: some View {
-        NavigationSplitView {
-            List {
-                Label("Library", systemImage: "photo.on.rectangle.angled").tag(0)
+        NavigationSplitView { sidebar } detail: {
+            ZStack {
+                Color.immichBackground.ignoresSafeArea()
+                VStack(spacing: 0) {
+                    topBar
+                    Divider().overlay(Color.white.opacity(0.08))
+                    gallery
+                }
+            }
+            .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search your photos")
+            .task { if model.assets.isEmpty { await model.load() } }
+            .sheet(item: $model.selectedAsset) { asset in MediaDetailView(asset: asset).environmentObject(model) }
+            .alert("Immich Error", isPresented: .constant(model.errorMessage != nil), presenting: model.errorMessage) { _ in
+                Button("OK") { model.errorMessage = nil }
+            } message: { Text($0) }
+        }
+        .preferredColorScheme(.dark)
+        .tint(.immichBlue)
+    }
+
+    private var sidebar: some View {
+        List(selection: $viewMode) {
+            Section("Library") {
+                Label("Photos", systemImage: "photo.on.rectangle.angled").tag(0)
                 Label("Videos", systemImage: "play.rectangle").tag(1)
                 Label("Albums", systemImage: "rectangle.stack").tag(2)
             }
-            .listStyle(.sidebar)
-            .navigationTitle("Immich")
-        } detail: {
-            VStack(spacing: 0) {
-                HStack {
-                    Text(viewMode == 1 ? "Videos" : "Library").font(.largeTitle.bold())
-                    Spacer()
-                    if model.isLoading { ProgressView().controlSize(.small) }
-                    Button { Task { await model.load() } } label: { Image(systemName: "arrow.clockwise") }
-                }.padding(.horizontal, 24).padding(.vertical, 16)
-                Divider()
-                if model.filteredAssets.isEmpty && !model.isLoading {
-                    ContentUnavailableView("No media loaded", systemImage: "photo.on.rectangle", description: Text("Open Settings to connect to your Immich server."))
-                } else {
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
-                            ForEach(model.filteredAssets.filter { viewMode == 1 ? $0.isVideo : true }) { asset in
-                                AssetTile(asset: asset).onTapGesture { model.selectedAsset = asset }
-                            }
-                        }.padding(24)
+            Section("Explore") {
+                Label("Favorites", systemImage: "heart").tag(3)
+                Label("Recently added", systemImage: "clock").tag(4)
+            }
+            Section {
+                HStack(spacing: 10) {
+                    Image(systemName: "server.rack").foregroundStyle(Color.immichBlue)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Immich server").font(.caption.bold())
+                        Text(model.client.serverURL.replacingOccurrences(of: "http://", with: "").replacingOccurrences(of: "https://", with: ""))
+                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }
-            .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search filenames")
-            .task { if model.assets.isEmpty { await model.load() } }
-            .sheet(item: $model.selectedAsset) { asset in MediaDetailView(asset: asset).environmentObject(model) }
-            .alert("Immich Error", isPresented: .constant(model.errorMessage != nil), presenting: model.errorMessage) { _ in Button("OK") { model.errorMessage = nil } } message: { Text($0) }
         }
+        .listStyle(.sidebar)
+        .navigationTitle("Immich")
+        .frame(minWidth: 210)
+        .scrollContentBackground(.hidden)
+        .background(Color.immichSurface)
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(pageTitle).font(.system(size: 28, weight: .bold, design: .rounded))
+                Text("Your memories, beautifully at home.").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if model.isLoading { ProgressView().controlSize(.small) }
+            Button { Task { await model.load() } } label: { Image(systemName: "arrow.clockwise") }
+                .buttonStyle(.bordered).help("Refresh library")
+        }
+        .padding(.horizontal, 26).padding(.vertical, 18)
+        .background(Color.immichBackground)
+    }
+
+    private var gallery: some View {
+        Group {
+            if model.filteredAssets.isEmpty && !model.isLoading {
+                ContentUnavailableView {
+                    Label("No media loaded", systemImage: "photo.on.rectangle.angled")
+                } description: {
+                    Text("Open Settings to connect to your Immich server.")
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 24) {
+                        ForEach(groupedAssets, id: \.key) { group in
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(group.key).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 168, maximum: 260), spacing: 7)], spacing: 7) {
+                                    ForEach(group.value) { asset in
+                                        AssetTile(asset: asset).onTapGesture { model.selectedAsset = asset }
+                                    }
+                                }
+                            }
+                        }
+                    }.padding(26)
+                }.scrollIndicators(.automatic)
+            }
+        }
+    }
+
+    private var groupedAssets: [(key: String, value: [ImmichAsset])] {
+        let assets = model.filteredAssets.filter { viewMode == 1 ? $0.isVideo : true }
+        let groups = Dictionary(grouping: assets) { asset -> String in
+            guard let date = asset.date else { return "Recently added" }
+            return date.formatted(.dateTime.month(.wide).year())
+        }
+        return groups.sorted { $0.key > $1.key }
     }
 }
 
 struct AssetTile: View {
     @EnvironmentObject private var model: LibraryViewModel
     let asset: ImmichAsset
+    @State private var isHovering = false
+
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             AsyncImage(url: model.client.mediaURL(for: asset)) { phase in
-                switch phase { case .success(let image): image.resizable().scaledToFill(); default: Rectangle().fill(.quaternary).overlay { Image(systemName: asset.isVideo ? "video" : "photo") } }
-            }.frame(height: 140).clipped().clipShape(RoundedRectangle(cornerRadius: 10))
-            if asset.isVideo { Label("Video", systemImage: "play.fill").font(.caption.bold()).padding(7).background(.black.opacity(0.65), in: Capsule()).padding(8) }
+                switch phase {
+                case .success(let image): image.resizable().scaledToFill()
+                case .failure: placeholder
+                default: Rectangle().fill(Color.immichSurfaceRaised).overlay { ProgressView().controlSize(.small) }
+                }
+            }
+            .frame(minHeight: 150, maxHeight: 220).aspectRatio(1.15, contentMode: .fit).clipped()
+            .overlay(alignment: .bottom) { LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom).frame(height: 60) }
+            if asset.isVideo {
+                Label(asset.duration ?? "Video", systemImage: "play.fill")
+                    .font(.caption.bold()).padding(.horizontal, 9).padding(.vertical, 6)
+                    .background(.black.opacity(0.68), in: Capsule()).padding(9)
+            }
         }
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(.white.opacity(isHovering ? 0.35 : 0.08), lineWidth: 1))
+        .shadow(color: .black.opacity(isHovering ? 0.35 : 0.15), radius: isHovering ? 12 : 4, y: 3)
+        .scaleEffect(isHovering ? 1.018 : 1).animation(.easeOut(duration: 0.16), value: isHovering)
+        .onHover { isHovering = $0 }
+    }
+
+    private var placeholder: some View {
+        Rectangle().fill(Color.immichSurfaceRaised).overlay { Image(systemName: asset.isVideo ? "video" : "photo").font(.title2).foregroundStyle(.secondary) }
     }
 }
 
 struct MediaDetailView: View {
     @EnvironmentObject private var model: LibraryViewModel
     let asset: ImmichAsset
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -69,7 +164,6 @@ struct MediaDetailView: View {
                     if case .success(let image) = phase { image.resizable().scaledToFit() } else { ProgressView().tint(.white) }
                 }.padding(30)
             }
-        }
-        .frame(minWidth: 800, minHeight: 600)
+        }.frame(minWidth: 800, minHeight: 600)
     }
 }

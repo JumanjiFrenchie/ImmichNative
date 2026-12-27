@@ -31,6 +31,12 @@ struct SettingsView: View {
                     if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
                 }
             }
+            Section("About") {
+                Label("Immich Native", systemImage: "photo.on.rectangle.angled")
+                Text("Created by Kyle Georgeneau")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }.padding(24).frame(width: 520)
     }
 }

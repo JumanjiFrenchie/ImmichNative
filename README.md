@@ -1,5 +1,7 @@
 # Immich Native
 
+Created by **Kyle Georgeneau**.
+
 A small native macOS SwiftUI client for browsing an Immich library like Apple Photos.
 
 Current prototype features:

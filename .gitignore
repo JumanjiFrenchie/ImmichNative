@@ -1,0 +1,7 @@
+.build/
+DerivedData/
+*.app/
+*.dSYM/
+*.zip
+*.dmg
+.DS_Store
