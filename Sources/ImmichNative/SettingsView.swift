@@ -12,6 +12,11 @@ struct SettingsView: View {
             Section("Immich server") {
                 TextField("Server URL", text: $model.client.serverURL)
                 SecureField("API key (recommended)", text: $model.client.apiKey)
+                Picker("Media quality", selection: $model.client.mediaQuality) {
+                    ForEach(MediaQuality.allCases) { quality in Text(quality.label).tag(quality) }
+                }
+                Text("Original loads full-resolution photos and videos. Data saver uses smaller previews for slower networks.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("API keys are stored in UserDefaults for this prototype; production builds should move them to Keychain.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Password login") {

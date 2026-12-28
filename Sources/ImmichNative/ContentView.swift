@@ -123,7 +123,7 @@ struct AssetTile: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            AsyncImage(url: model.client.mediaURL(for: asset)) { phase in
+            AsyncImage(url: model.client.thumbnailURL(for: asset)) { phase in
                 switch phase {
                 case .success(let image): image.resizable().scaledToFill()
                 case .failure: placeholder
@@ -158,7 +158,7 @@ struct MediaDetailView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if asset.isVideo, let url = model.client.mediaURL(for: asset, video: true) {
+            if asset.isVideo, let url = model.client.detailURL(for: asset) {
                 VideoPlayer(player: player).frame(maxWidth: .infinity, maxHeight: .infinity).padding(30)
                     .onAppear {
                         let item = AVPlayerItem(url: url)
@@ -171,7 +171,7 @@ struct MediaDetailView: View {
                         player?.pause()
                         player = nil
                     }
-            } else if let url = model.client.originalURL(for: asset) {
+            } else if let url = model.client.detailURL(for: asset) {
                 AsyncImage(url: url) { phase in
                     if case .success(let image) = phase { image.resizable().scaledToFit() } else { ProgressView().tint(.white) }
                 }.padding(30)

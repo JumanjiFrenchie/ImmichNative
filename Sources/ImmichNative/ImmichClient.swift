@@ -15,6 +15,30 @@ struct ImmichAsset: Codable, Identifiable, Hashable {
         let country: String?
         let make: String?
         let model: String?
+
+        private enum CodingKeys: String, CodingKey { case dateTimeOriginal, city, country, make, model }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            dateTimeOriginal = try? c.decodeIfPresent(String.self, forKey: .dateTimeOriginal)
+            city = try? c.decodeIfPresent(String.self, forKey: .city)
+            country = try? c.decodeIfPresent(String.self, forKey: .country)
+            make = try? c.decodeIfPresent(String.self, forKey: .make)
+            model = try? c.decodeIfPresent(String.self, forKey: .model)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, type, originalFileName, originalPath, duration, exifInfo, thumbhash }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        type = (try? c.decodeIfPresent(String.self, forKey: .type)) ?? "IMAGE"
+        originalFileName = try? c.decodeIfPresent(String.self, forKey: .originalFileName)
+        originalPath = try? c.decodeIfPresent(String.self, forKey: .originalPath)
+        duration = try? c.decodeIfPresent(String.self, forKey: .duration)
+        exifInfo = try? c.decodeIfPresent(ExifInfo.self, forKey: .exifInfo)
+        thumbhash = try? c.decodeIfPresent(String.self, forKey: .thumbhash)
     }
 
     var isVideo: Bool { type.uppercased() == "VIDEO" }
@@ -23,6 +47,15 @@ struct ImmichAsset: Codable, Identifiable, Hashable {
         return ISO8601DateFormatter().date(from: value)
             ?? DateFormatter.immichDate.date(from: value)
     }
+}
+
+enum MediaQuality: String, CaseIterable, Identifiable {
+    case original, high, balanced, dataSaver
+    var id: String { rawValue }
+    var label: String {
+        switch self { case .original: "Original"; case .high: "High"; case .balanced: "Balanced"; case .dataSaver: "Data saver" }
+    }
+    var thumbnailSize: String { self == .dataSaver ? "thumbnail" : "preview" }
 }
 
 private struct AssetPage: Decodable {
@@ -52,12 +85,16 @@ final class ImmichClient: ObservableObject {
     @Published var serverURL: String
     @Published private(set) var accessToken = UserDefaults.standard.string(forKey: "accessToken")
     @Published var apiKey = UserDefaults.standard.string(forKey: "apiKey") ?? ""
+    @Published var mediaQuality: MediaQuality {
+        didSet { UserDefaults.standard.set(mediaQuality.rawValue, forKey: "mediaQuality") }
+    }
 
     var hasCredentials: Bool { !apiKey.isEmpty || accessToken != nil }
 
     init() {
         let saved = UserDefaults.standard.string(forKey: "serverURL") ?? "http://jonasbrothers.local:2283"
         serverURL = Self.withImmichPort(saved)
+        mediaQuality = MediaQuality(rawValue: UserDefaults.standard.string(forKey: "mediaQuality") ?? "original") ?? .original
     }
 
     private static func withImmichPort(_ value: String) -> String {
@@ -82,6 +119,16 @@ final class ImmichClient: ObservableObject {
     func mediaURL(for asset: ImmichAsset, video: Bool = false) -> URL? {
         let suffix = video ? "/api/assets/\(asset.id)/video/playback" : "/api/assets/\(asset.id)/thumbnail?size=preview&format=WEBP"
         return URL(string: serverURL.trimmingCharacters(in: .init(charactersIn: "/")) + suffix)
+    }
+
+    func thumbnailURL(for asset: ImmichAsset) -> URL? {
+        let suffix = "/api/assets/\(asset.id)/thumbnail?size=\(mediaQuality.thumbnailSize)&format=WEBP"
+        return URL(string: serverURL.trimmingCharacters(in: .init(charactersIn: "/")) + suffix)
+    }
+
+    func detailURL(for asset: ImmichAsset) -> URL? {
+        if mediaQuality == .original { return originalURL(for: asset) }
+        return asset.isVideo ? mediaURL(for: asset, video: true) : thumbnailURL(for: asset)
     }
 
     func originalURL(for asset: ImmichAsset) -> URL? {
