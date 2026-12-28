@@ -25,7 +25,27 @@ struct ImmichAsset: Codable, Identifiable, Hashable {
     }
 }
 
-private struct AssetPage: Codable { let assets: [ImmichAsset] }
+private struct AssetPage: Decodable {
+    let assets: [ImmichAsset]
+
+    private enum CodingKeys: String, CodingKey { case assets }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let legacy = try? container.decode([ImmichAsset].self, forKey: .assets) {
+            assets = legacy
+        } else {
+            let current = try container.decode(AssetPageContainer.self, forKey: .assets)
+            assets = current.items
+        }
+    }
+}
+
+private struct AssetPageContainer: Decodable {
+    let items: [ImmichAsset]
+    let nextPage: Int?
+    let nextCursor: String?
+}
 private struct LoginRequest: Codable { let email: String; let password: String }
 private struct LoginResponse: Codable { let accessToken: String }
 

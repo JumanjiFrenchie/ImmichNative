@@ -153,12 +153,24 @@ struct AssetTile: View {
 struct MediaDetailView: View {
     @EnvironmentObject private var model: LibraryViewModel
     let asset: ImmichAsset
+    @State private var player: AVPlayer?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if asset.isVideo, let url = model.client.mediaURL(for: asset, video: true) {
-                VideoPlayer(player: AVPlayer(url: url)).frame(maxWidth: .infinity, maxHeight: .infinity).padding(30)
+                VideoPlayer(player: player).frame(maxWidth: .infinity, maxHeight: .infinity).padding(30)
+                    .onAppear {
+                        let item = AVPlayerItem(url: url)
+                        let avPlayer = AVPlayer(playerItem: item)
+                        avPlayer.automaticallyWaitsToMinimizeStalling = true
+                        avPlayer.allowsExternalPlayback = true
+                        player = avPlayer
+                    }
+                    .onDisappear {
+                        player?.pause()
+                        player = nil
+                    }
             } else if let url = model.client.originalURL(for: asset) {
                 AsyncImage(url: url) { phase in
                     if case .success(let image) = phase { image.resizable().scaledToFit() } else { ProgressView().tint(.white) }
