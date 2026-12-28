@@ -25,7 +25,7 @@ struct ContentView: View {
                 }
             }
             .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search your photos")
-            .task { if model.assets.isEmpty { await model.load() } }
+            .task { if model.assets.isEmpty && model.client.hasCredentials { await model.load() } }
             .sheet(item: $model.selectedAsset) { asset in MediaDetailView(asset: asset).environmentObject(model) }
             .alert("Immich Error", isPresented: .constant(model.errorMessage != nil), presenting: model.errorMessage) { _ in
                 Button("OK") { model.errorMessage = nil }

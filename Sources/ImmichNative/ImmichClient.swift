@@ -35,6 +35,8 @@ final class ImmichClient: ObservableObject {
     @Published private(set) var accessToken = UserDefaults.standard.string(forKey: "accessToken")
     @Published var apiKey = UserDefaults.standard.string(forKey: "apiKey") ?? ""
 
+    var hasCredentials: Bool { !apiKey.isEmpty || accessToken != nil }
+
     func login(email: String, password: String) async throws {
         let response: LoginResponse = try await request("/api/auth/login", method: "POST", body: LoginRequest(email: email, password: password), authenticated: false)
         accessToken = response.accessToken
