@@ -155,6 +155,10 @@ struct MediaDetailView: View {
     @State private var currentAsset: ImmichAsset
     @State private var player: AVPlayer?
     @State private var isPlaying = false
+    @State private var zoomScale: CGFloat = 1
+    @State private var committedZoomScale: CGFloat = 1
+    @State private var imageOffset: CGSize = .zero
+    @State private var committedImageOffset: CGSize = .zero
 
     init(asset: ImmichAsset) {
         _currentAsset = State(initialValue: asset)
@@ -188,8 +192,16 @@ struct MediaDetailView: View {
                     }
             } else if let url = model.client.detailURL(for: currentAsset) {
                 AsyncImage(url: url) { phase in
-                    if case .success(let image) = phase { image.resizable().scaledToFit() } else { ProgressView().tint(.white) }
-                }.padding(30)
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFit()
+                            .scaleEffect(zoomScale)
+                            .offset(imageOffset)
+                            .gesture(imageMagnification)
+                            .simultaneousGesture(imagePan)
+                            .onTapGesture(count: 2) { resetImageZoom() }
+                    } else { ProgressView().tint(.white) }
+                }
+                .padding(30)
             }
 
             VStack {
@@ -245,6 +257,7 @@ struct MediaDetailView: View {
         player = nil
         isPlaying = false
         currentAsset = model.filteredAssets[destination]
+        resetImageZoom()
     }
 
     private func togglePlayback() {
@@ -255,5 +268,36 @@ struct MediaDetailView: View {
             player.play()
         }
         isPlaying.toggle()
+    }
+
+    private var imageMagnification: some Gesture {
+        MagnificationGesture()
+            .onChanged { value in
+                zoomScale = min(max(committedZoomScale * value, 1), 6)
+            }
+            .onEnded { _ in
+                committedZoomScale = zoomScale
+            }
+    }
+
+    private var imagePan: some Gesture {
+        DragGesture()
+            .onChanged { value in
+                guard zoomScale > 1 else { return }
+                imageOffset = CGSize(
+                    width: committedImageOffset.width + value.translation.width,
+                    height: committedImageOffset.height + value.translation.height
+                )
+            }
+            .onEnded { _ in
+                committedImageOffset = imageOffset
+            }
+    }
+
+    private func resetImageZoom() {
+        zoomScale = 1
+        committedZoomScale = 1
+        imageOffset = .zero
+        committedImageOffset = .zero
     }
 }
