@@ -43,8 +43,6 @@ private struct AssetPage: Decodable {
 
 private struct AssetPageContainer: Decodable {
     let items: [ImmichAsset]
-    let nextPage: Int?
-    let nextCursor: String?
 }
 private struct LoginRequest: Codable { let email: String; let password: String }
 private struct LoginResponse: Codable { let accessToken: String }
