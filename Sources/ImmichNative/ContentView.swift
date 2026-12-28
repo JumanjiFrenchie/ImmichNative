@@ -152,13 +152,27 @@ struct AssetTile: View {
 
 struct MediaDetailView: View {
     @EnvironmentObject private var model: LibraryViewModel
-    let asset: ImmichAsset
+    @State private var currentAsset: ImmichAsset
     @State private var player: AVPlayer?
+    @State private var isPlaying = false
+
+    init(asset: ImmichAsset) {
+        _currentAsset = State(initialValue: asset)
+    }
+
+    private var currentIndex: Int? {
+        model.filteredAssets.firstIndex { $0.id == currentAsset.id }
+    }
+
+    private var positionText: String {
+        guard let index = currentIndex else { return "" }
+        return "\(index + 1) of \(model.filteredAssets.count)"
+    }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if asset.isVideo, let url = model.client.detailURL(for: asset) {
+            if currentAsset.isVideo, let url = model.client.detailURL(for: currentAsset) {
                 VideoPlayer(player: player).frame(maxWidth: .infinity, maxHeight: .infinity).padding(30)
                     .onAppear {
                         let item = AVPlayerItem(url: url)
@@ -170,12 +184,76 @@ struct MediaDetailView: View {
                     .onDisappear {
                         player?.pause()
                         player = nil
+                        isPlaying = false
                     }
-            } else if let url = model.client.detailURL(for: asset) {
+            } else if let url = model.client.detailURL(for: currentAsset) {
                 AsyncImage(url: url) { phase in
                     if case .success(let image) = phase { image.resizable().scaledToFit() } else { ProgressView().tint(.white) }
                 }.padding(30)
             }
-        }.frame(minWidth: 800, minHeight: 600)
+
+            VStack {
+                HStack(spacing: 12) {
+                    Button { move(by: -1) } label: {
+                        Label("Previous", systemImage: "chevron.left")
+                    }
+                    .disabled(!canMove(by: -1))
+
+                    Button { move(by: 1) } label: {
+                        Label("Next", systemImage: "chevron.right")
+                    }
+                    .disabled(!canMove(by: 1))
+
+                    if !positionText.isEmpty {
+                        Text(positionText).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    if currentAsset.isVideo {
+                        Button { togglePlayback() } label: {
+                            Label(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill")
+                        }
+                        .keyboardShortcut(.space, modifiers: [])
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .padding(18)
+                .background(.black.opacity(0.72))
+                Spacer()
+            }
+        }
+        .focusable()
+        .onKeyPress(.leftArrow) { move(by: -1); return .handled }
+        .onKeyPress(.rightArrow) { move(by: 1); return .handled }
+        .onKeyPress(.space) { guard currentAsset.isVideo else { return .ignored }; togglePlayback(); return .handled }
+        .frame(minWidth: 800, minHeight: 600)
+    }
+
+    private func canMove(by offset: Int) -> Bool {
+        guard let index = currentIndex else { return false }
+        let destination = index + offset
+        return model.filteredAssets.indices.contains(destination)
+    }
+
+    private func move(by offset: Int) {
+        guard let index = currentIndex else { return }
+        let destination = index + offset
+        guard model.filteredAssets.indices.contains(destination) else { return }
+        player?.pause()
+        player = nil
+        isPlaying = false
+        currentAsset = model.filteredAssets[destination]
+    }
+
+    private func togglePlayback() {
+        guard let player else { return }
+        if isPlaying {
+            player.pause()
+        } else {
+            player.play()
+        }
+        isPlaying.toggle()
     }
 }
