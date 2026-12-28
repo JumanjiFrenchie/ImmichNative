@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct SettingsView: View {
     @EnvironmentObject private var model: LibraryViewModel
@@ -32,7 +33,11 @@ struct SettingsView: View {
                 }
             }
             Section("About") {
-                Label("Immich Native", systemImage: "photo.on.rectangle.angled")
+                HStack(spacing: 12) {
+                    let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+                    Image(nsImage: icon).resizable().frame(width: 34, height: 34)
+                    Text("Immich Native").font(.headline)
+                }
                 Text("Created by Kyle Georgeneau")
                     .font(.caption)
                     .foregroundStyle(.secondary)

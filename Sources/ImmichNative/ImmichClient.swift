@@ -31,11 +31,22 @@ private struct LoginResponse: Codable { let accessToken: String }
 
 @MainActor
 final class ImmichClient: ObservableObject {
-    @Published var serverURL = UserDefaults.standard.string(forKey: "serverURL") ?? "http://192.168.11.233:2283"
+    @Published var serverURL: String
     @Published private(set) var accessToken = UserDefaults.standard.string(forKey: "accessToken")
     @Published var apiKey = UserDefaults.standard.string(forKey: "apiKey") ?? ""
 
     var hasCredentials: Bool { !apiKey.isEmpty || accessToken != nil }
+
+    init() {
+        let saved = UserDefaults.standard.string(forKey: "serverURL") ?? "http://jonasbrothers.local:2283"
+        serverURL = Self.withImmichPort(saved)
+    }
+
+    private static func withImmichPort(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), let host = url.host, host.hasSuffix(".local"), url.port == nil else { return trimmed }
+        return "\(url.scheme ?? "http")://\(host):2283\(url.path)"
+    }
 
     func login(email: String, password: String) async throws {
         let response: LoginResponse = try await request("/api/auth/login", method: "POST", body: LoginRequest(email: email, password: password), authenticated: false)
